@@ -74,6 +74,7 @@ const mockExpenses: ApiExpense[] = [
   { expense_I: 7, expenseDate: "2026-01-26T00:00:00", expense: "Pharmacy - Prescription", amount: 32.5, currency: DEFAULT_EXPENSE_CURRENCY, paymentMethod: 1, category: 5, datePaid: undefined, createdDateTime: "2026-01-26T12:00:00Z", modifiedDateTime: "2026-01-26T12:00:00Z" },
   { expense_I: 8, expenseDate: "2026-01-27T00:00:00", expense: "Groceries - Whole Foods", amount: 125.5, currency: DEFAULT_EXPENSE_CURRENCY, paymentMethod: 1, category: 6, datePaid: undefined, createdDateTime: "2026-01-27T12:00:00Z", modifiedDateTime: "2026-01-27T12:00:00Z" },
   { expense_I: 9, expenseDate: "2026-01-28T00:00:00", expense: "Outdoor Equipment", amount: 89.25, currency: DEFAULT_EXPENSE_CURRENCY, paymentMethod: 1, category: 7, datePaid: undefined, createdDateTime: "2026-01-28T12:00:00Z", modifiedDateTime: "2026-01-28T12:00:00Z" },
+  { expense_I: 10, expenseDate: "2026-01-20T00:00:00", expense: "Exito - mercado", amount: 86500, currency: "COP", paymentMethod: 1, category: 6, datePaid: undefined, createdDateTime: "2026-01-20T12:00:00Z", modifiedDateTime: "2026-01-20T12:00:00Z" },
 ];
 
 let lastMockConflictModified: string | null = null;
@@ -241,6 +242,7 @@ export async function updateExpense(id: number, updates: Partial<Expense>): Prom
       expenseDate: updates.date ?? mockExpenses[index].expenseDate,
       expense: updates.description ?? mockExpenses[index].expense,
       amount: updates.amount ?? mockExpenses[index].amount,
+      currency: "currency" in updates ? updates.currency ?? DEFAULT_EXPENSE_CURRENCY : mockExpenses[index].currency,
       paymentMethod: "paymentMethod" in updates ? updates.paymentMethod ?? undefined : mockExpenses[index].paymentMethod,
       category: "category" in updates ? updates.category ?? undefined : mockExpenses[index].category,
       datePaid: "datePaid" in updates ? updates.datePaid ?? undefined : mockExpenses[index].datePaid,
@@ -264,6 +266,7 @@ export async function updateExpense(id: number, updates: Partial<Expense>): Prom
     expenseDate: updates.date ?? mockExpenses[index].expenseDate,
     expense: updates.description ?? mockExpenses[index].expense,
     amount: updates.amount ?? mockExpenses[index].amount,
+    currency: "currency" in updates ? updates.currency ?? DEFAULT_EXPENSE_CURRENCY : mockExpenses[index].currency,
     paymentMethod: "paymentMethod" in updates ? updates.paymentMethod ?? undefined : mockExpenses[index].paymentMethod,
     category: "category" in updates ? updates.category ?? undefined : mockExpenses[index].category,
     datePaid: "datePaid" in updates ? updates.datePaid ?? undefined : mockExpenses[index].datePaid,

@@ -188,6 +188,12 @@
   box-shadow: var(--shadow-card);
 }
 
+.expense-list-group + .expense-list-group {
+  margin-top: 2rem;
+  padding-top: 1.5rem;
+  border-top: 1px solid var(--color-border-light);
+}
+
 .section-header {
   display: flex;
   justify-content: space-between;

@@ -73,7 +73,13 @@ const iconClose = (
 
 const navItems = [
   { to: "/expenses/add", label: "Add Expense", icon: iconEdit },
-  { to: "/expenses", label: "Edit Expenses", icon: iconChatGPT, end: true },
+  {
+    to: "/expenses",
+    label: "Edit Expenses",
+    icon: iconChatGPT,
+    end: true,
+    activePaths: ["/expenses", "/expenses/cop"],
+  },
   { to: "/expenses/search", label: "Search Expenses", icon: iconSearch },
   { to: "/expenses/creditcard", label: "Credit Card Expenses", icon: iconCreditCard },
   { to: "/reports", label: "Reports", icon: iconReports },
@@ -128,21 +134,31 @@ function SiteHeader() {
           aria-label="Main navigation"
         >
           <ul className="site-header__menu">
-            {navItems.map(({ to, label, icon, ...linkProps }) => (
+            {navItems.map(({ to, label, icon, ...linkProps }) => {
+              const activePaths =
+                "activePaths" in linkProps ? linkProps.activePaths : undefined;
+              const navLinkProps = activePaths
+                ? { end: "end" in linkProps ? linkProps.end : undefined }
+                : linkProps;
+              return (
               <li key={to}>
                 <NavLink
                   to={to}
-                  {...linkProps}
-                  className={({ isActive }) =>
-                    `site-header__link ${isActive ? "site-header__link--active" : ""}`
-                  }
+                  {...navLinkProps}
+                  className={({ isActive }) => {
+                    const active = activePaths
+                      ? (activePaths as readonly string[]).includes(location.pathname)
+                      : isActive;
+                    return `site-header__link ${active ? "site-header__link--active" : ""}`;
+                  }}
                   onClick={() => setMenuOpen(false)}
                 >
                   {icon}
                   <span>{label}</span>
                 </NavLink>
               </li>
-            ))}
+              );
+            })}
           </ul>
         </nav>
 

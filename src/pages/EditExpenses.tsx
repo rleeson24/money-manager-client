@@ -1,5 +1,6 @@
 import debounce from "lodash/debounce";
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { createContext, useContext, useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
+import { NavLink, Outlet, useLocation } from "react-router-dom";
 import ReactSelect, { SingleValue } from "react-select";
 import {
   Card,
@@ -22,7 +23,11 @@ import PageHeader from "../components/PageHeader";
 import type { ExpenseSplit } from "../types/expenseSplit";
 import Swal from "sweetalert2";
 import type { Expense } from "../types/expense";
-import { DEFAULT_EXPENSE_CURRENCY } from "../types/expense";
+import {
+  expenseCurrencyOf,
+  formatExpenseAmount,
+  type ExpenseCurrency,
+} from "../utils/expenseCurrency";
 import { getPaymentMethods, type PaymentMethod } from "../services/paymentMethodService";
 import { getCategories, type Category } from "../services/categoryService";
 import {
@@ -141,12 +146,38 @@ function focusDraftRowField(draftRowEl: HTMLTableRowElement | null, field: Draft
   );
 }
 
-export default function EditExpenses() {
+function defaultExpenseMonth(): string {
+  return "2026-" + (new Date().getMonth() + 1).toString().padStart(2, "0");
+}
+
+function expensesInCurrency(list: Expense[], currency: ExpenseCurrency): Expense[] {
+  return list.filter((expense) => expenseCurrencyOf(expense) === currency);
+}
+
+const EditExpensesMonthContext = createContext<{
+  month: string;
+  setMonth: Dispatch<SetStateAction<string>>;
+} | null>(null);
+
+export function EditExpensesLayout() {
+  const location = useLocation();
+  const [month, setMonth] = useState(defaultExpenseMonth);
+  return (
+    <EditExpensesMonthContext.Provider value={{ month, setMonth }}>
+      <Outlet key={location.pathname} />
+    </EditExpensesMonthContext.Provider>
+  );
+}
+
+export default function EditExpenses({ currency = "USD" }: { currency?: ExpenseCurrency }) {
   const apiReady = useApiReady();
+  const sharedMonth = useContext(EditExpensesMonthContext);
+  const [ownMonth, setOwnMonth] = useState(defaultExpenseMonth);
+  const month = sharedMonth?.month ?? ownMonth;
+  const setMonth = sharedMonth?.setMonth ?? setOwnMonth;
   const [expenses, setExpenses] = useState<Expense[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [paymentMethods, setPaymentMethods] = useState<PaymentMethod[]>([]);
-  const [month, setMonth] = useState("2026-" + (new Date().getMonth() + 1).toString().padStart(2, '0'));
   const [dirtyCells, setDirtyCells] = useState<CellState>({});
   const [errorCells, setErrorCells] = useState<CellState>({});
   const [selectedExpenses, setSelectedExpenses] = useState<Set<number>>(
@@ -174,6 +205,10 @@ export default function EditExpenses() {
   } | null>(null);
   const draftRowRef = useRef<HTMLTableRowElement | null>(null);
   const expensesTableRef = useRef<HTMLTableElement | null>(null);
+  const currencyRef = useRef(currency);
+  const monthRef = useRef(month);
+  currencyRef.current = currency;
+  monthRef.current = month;
   const patchDebounceRef = useRef<
     Record<
       string,
@@ -298,7 +333,7 @@ export default function EditExpenses() {
         getPaymentMethods(ac.signal),
       ]);
       if (ac.signal.aborted) return;
-      setExpenses(expensesData);
+      setExpenses(expensesInCurrency(expensesData, currency));
       setCategories(categoriesData);
       setPaymentMethods(paymentMethodsData);
     }, ac.signal).catch((err: unknown) => {
@@ -309,7 +344,7 @@ export default function EditExpenses() {
       }
     });
     return () => ac.abort();
-  }, [month, debouncedSearchTerm, apiReady]);
+  }, [month, debouncedSearchTerm, apiReady, currency]);
 
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
@@ -702,7 +737,7 @@ export default function EditExpenses() {
       setError("Failed to bulk delete expenses");
       // Reload expenses to restore the list
       const expensesData = await getExpenses({ month });
-      setExpenses(expensesData);
+      setExpenses(expensesInCurrency(expensesData, currency));
     }
 
     setBulkDeleteDialogOpen(false);
@@ -739,6 +774,10 @@ export default function EditExpenses() {
   );
 
   useEffect(() => {
+    commitDraftRowDebounced.cancel();
+  }, [currency, commitDraftRowDebounced]);
+
+  useEffect(() => {
     if (isSavingDraft) return;
     if (!hasDraftContent(draftNewRow)) {
       commitDraftRowDebounced.cancel();
@@ -759,10 +798,10 @@ export default function EditExpenses() {
     const amountNum = parseFloat(row.amount) || 0;
     try {
       const payload = {
-        date: row.date || localDateInputToUtc(`${month}-01`),
+        date: row.date || localDateInputToUtc(`${monthRef.current}-01`),
         description: row.description?.trim() ?? "",
         amount: amountNum,
-        currency: DEFAULT_EXPENSE_CURRENCY,
+        currency: currencyRef.current,
         paymentMethod: row.paymentMethod ?? null,
         category: row.category ?? null,
       };
@@ -770,7 +809,11 @@ export default function EditExpenses() {
       if (pendingPostSaveFocusRef.current) {
         pendingPostSaveFocusRef.current.expenseId = expIdNum(savedExpense);
       }
-      setExpenses((prev) => [...prev, savedExpense]);
+      setExpenses((prev) =>
+        expenseCurrencyOf(savedExpense) === currencyRef.current
+          ? [...prev, savedExpense]
+          : prev
+      );
       setDraftNewRow({
         date: today(),
         description: "",
@@ -796,7 +839,7 @@ export default function EditExpenses() {
 
   return (
     <div className="edit-expenses-page w-full min-w-0">
-      <PageHeader title="Edit Expenses - USD">
+      <PageHeader title={`Edit Expenses - ${currency}`}>
         <Input
           type="month"
           value={month}
@@ -804,6 +847,26 @@ export default function EditExpenses() {
           className="w-40"
         />
       </PageHeader>
+
+      <nav className="edit-expenses-tabs" aria-label="Expense currency">
+        <NavLink
+          to="/expenses"
+          end
+          className={({ isActive }) =>
+            `edit-expenses-tab${isActive ? " edit-expenses-tab--active" : ""}`
+          }
+        >
+          USD
+        </NavLink>
+        <NavLink
+          to="/expenses/cop"
+          className={({ isActive }) =>
+            `edit-expenses-tab${isActive ? " edit-expenses-tab--active" : ""}`
+          }
+        >
+          COP
+        </NavLink>
+      </nav>
 
       <Card className="edit-expenses-card min-w-0">
         <div className="edit-expenses-toolbar">
@@ -839,13 +902,13 @@ export default function EditExpenses() {
                     {selectedExpenses.size !== 1 ? "s" : ""} selected
                   </span>
                   <span className="text-sm font-semibold text-blue-600 dark:text-blue-400">
-                    Selected: ${getSelectedSum().toFixed(2)}
+                    Selected: {formatExpenseAmount(getSelectedSum(), currency)}
                   </span>
                 </>
               )}
               <span className="edit-expenses-toolbar__total">
-                {expenses.length} expense{expenses.length !== 1 ? "s" : ""} · Total: $
-                {expensesTotal.toFixed(2)}
+                {expenses.length} expense{expenses.length !== 1 ? "s" : ""} · Total:{" "}
+                {formatExpenseAmount(expensesTotal, currency)}
               </span>
               {debouncedSearchTerm && (
                 <span className="text-xs text-gray-500 dark:text-slate-400">

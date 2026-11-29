@@ -11,7 +11,7 @@ import RequireAuth from "./components/RequireAuth";
 import HomePage from "./pages/HomePage";
 import LoginPage from "./pages/LoginPage";
 import AddExpense from "./pages/AddExpense";
-import EditExpenses from "./pages/EditExpenses";
+import EditExpenses, { EditExpensesLayout } from "./pages/EditExpenses";
 import CreditCardExpenses from "./pages/CreditCardExpenses";
 import CreditCardComparePage from "./pages/CreditCardComparePage";
 import ExpenseSearchPage from "./pages/ExpenseSearchPage";
@@ -35,7 +35,10 @@ function App() {
           <Route element={<AppLayout />}>
             <Route path="/" element={<HomePage />} />
             <Route path="/expenses/add" element={<AddExpense />} />
-            <Route path="/expenses" element={<EditExpenses />} />
+            <Route path="/expenses" element={<EditExpensesLayout />}>
+              <Route index element={<EditExpenses currency="USD" />} />
+              <Route path="cop" element={<EditExpenses currency="COP" />} />
+            </Route>
             <Route path="/expenses/search" element={<ExpenseSearchPage />} />
             <Route path="/expenses/creditcard" element={<CreditCardExpenses />} />
             <Route path="/expenses/creditcard/compare" element={<CreditCardComparePage />} />

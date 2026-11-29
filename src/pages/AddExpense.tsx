@@ -13,6 +13,11 @@ import { useState, useEffect, useMemo, useRef } from "react";
 import type { Expense } from "../types/expense";
 import { DEFAULT_EXPENSE_CURRENCY } from "../types/expense";
 import { sanitizeAmountInput, formatAmountForBlur } from "../utils/amountInput";
+import {
+  expenseCurrencyOf,
+  formatExpenseAmount,
+  EXPENSE_CURRENCIES,
+} from "../utils/expenseCurrency";
 import ReactSelect, { SingleValue } from "react-select";
 import { getCategories, type Category } from "../services/categoryService";
 import { getPaymentMethods, type PaymentMethod } from "../services/paymentMethodService";
@@ -42,16 +47,8 @@ function expIdNum(exp: Expense | { id: string | number }): number {
   return typeof exp.id === "number" ? exp.id : parseInt(String(exp.id), 10);
 }
 
-function AddExpense() {
-  const [editingExpenseId, setEditingExpenseId] = useState<number | null>(null);
-  const isEditMode = editingExpenseId != null;
-
-  // Expenses added this browser session via this page
-  const [expenses, setExpenses] = useState<Expense[]>(() => getSessionExpenses());
-  const [error, setError] = useState<string | null>(null);
-
-  // State for form
-  const [formData, setFormData] = useState<Expense>({
+function blankExpenseForm(): Expense {
+  return {
     description: "",
     amount: 0,
     currency: DEFAULT_EXPENSE_CURRENCY,
@@ -61,7 +58,19 @@ function AddExpense() {
     paymentMethod: null,
     datePaid: null,
     id: 0,
-  });
+  };
+}
+
+function AddExpense() {
+  const [editingExpenseId, setEditingExpenseId] = useState<number | null>(null);
+  const isEditMode = editingExpenseId != null;
+
+  // Expenses added this browser session via this page
+  const [expenses, setExpenses] = useState<Expense[]>(() => getSessionExpenses());
+  const [error, setError] = useState<string | null>(null);
+
+  // State for form
+  const [formData, setFormData] = useState<Expense>(blankExpenseForm);
   const [amountStr, setAmountStr] = useState("");
   const [isSaving, setIsSaving] = useState(false);
   const [categories, setCategories] = useState<Category[]>([]);
@@ -93,6 +102,7 @@ function AddExpense() {
     setFormData({
       description: expense.description,
       amount: expense.amount,
+      currency: expenseCurrencyOf(expense),
       category: expense.category,
       date: expense.date,
       notes: expense.notes || "",
@@ -224,16 +234,7 @@ function AddExpense() {
       await persistFormExpense(amountNum);
 
       setEditingExpenseId(null);
-      setFormData({
-        description: "",
-        amount: 0,
-        category: null,
-        date: todayUtcExpenseDate(),
-        notes: "",
-        paymentMethod: null,
-        datePaid: null,
-        id: 0,
-      });
+      setFormData(blankExpenseForm());
       setAmountStr("");
       focusDateAfterSaveRef.current = true;
     } catch (err) {
@@ -276,16 +277,7 @@ function AddExpense() {
 
   function resetForm() {
     setEditingExpenseId(null);
-    setFormData({
-      description: "",
-      amount: 0,
-      category: null,
-      date: todayUtcExpenseDate(),
-      notes: "",
-      paymentMethod: null,
-      datePaid: null,
-      id: 0,
-    });
+    setFormData(blankExpenseForm());
     setAmountStr("");
   }
 
@@ -382,6 +374,22 @@ function AddExpense() {
             </div>
 
             <div className="form-group">
+              <label htmlFor="currency">
+                Currency <span className="required">*</span>
+              </label>
+              <select
+                id="currency"
+                name="currency"
+                value={formData.currency ?? DEFAULT_EXPENSE_CURRENCY}
+                onChange={handleInputChange}
+                required
+              >
+                <option value="USD">USD</option>
+                <option value="COP">COP</option>
+              </select>
+            </div>
+
+            <div className="form-group">
               <label htmlFor="paymentMethod">Method</label>
               <ReactSelect
                 classNamePrefix="pm-select"
@@ -467,53 +475,61 @@ function AddExpense() {
 
         {/* Expenses List */}
         <section className="expenses-list-section">
-          <div className="section-header">
-            <h2>All Expenses</h2>
-          </div>
-
-          {expenses.length === 0 ? (
-            <div className="empty-state">
-              <p>No expenses found. Add your first expense above!</p>
-            </div>
-          ) : (
-            <div className="expenses-list">
-              {expenses.map((expense) => (
-                <div key={expense.id} className="expense-card">
-                  <div className="expense-info">
-                    <h3>{expense.description}</h3>
-                    <div className="expense-details">
-                      <span className="expense-amount">
-                        ${expense.amount.toFixed(2)}
-                      </span>
-                      <span className="expense-category">
-                        {getCategoryLabel(expense.category, categories)}
-                      </span>
-                      <span className="expense-date">
-                        {new Date(expense.date).toLocaleDateString()}
-                      </span>
-                    </div>
-                    {expense.notes && (
-                      <p className="expense-notes">{expense.notes}</p>
-                    )}
-                  </div>
-                  <div className="expense-actions">
-                    <button
-                      onClick={() => handleEdit(expense.id)}
-                      className="edit-button"
-                    >
-                      Edit
-                    </button>
-                    <button
-                      onClick={() => handleDelete(expense.id)}
-                      className="delete-button"
-                    >
-                      Delete
-                    </button>
-                  </div>
+          {EXPENSE_CURRENCIES.map((listCurrency) => {
+            const list = expenses.filter(
+              (expense) => expenseCurrencyOf(expense) === listCurrency
+            );
+            return (
+              <div key={listCurrency} className="expense-list-group">
+                <div className="section-header">
+                  <h2>{listCurrency} Expenses</h2>
                 </div>
-              ))}
-            </div>
-          )}
+                {list.length === 0 ? (
+                  <div className="empty-state">
+                    <p>No {listCurrency} expenses yet.</p>
+                  </div>
+                ) : (
+                  <div className="expenses-list">
+                    {list.map((expense) => (
+                      <div key={expense.id} className="expense-card">
+                        <div className="expense-info">
+                          <h3>{expense.description}</h3>
+                          <div className="expense-details">
+                            <span className="expense-amount">
+                              {formatExpenseAmount(expense.amount, listCurrency)}
+                            </span>
+                            <span className="expense-category">
+                              {getCategoryLabel(expense.category, categories)}
+                            </span>
+                            <span className="expense-date">
+                              {new Date(expense.date).toLocaleDateString()}
+                            </span>
+                          </div>
+                          {expense.notes && (
+                            <p className="expense-notes">{expense.notes}</p>
+                          )}
+                        </div>
+                        <div className="expense-actions">
+                          <button
+                            onClick={() => handleEdit(expense.id)}
+                            className="edit-button"
+                          >
+                            Edit
+                          </button>
+                          <button
+                            onClick={() => handleDelete(expense.id)}
+                            className="delete-button"
+                          >
+                            Delete
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            );
+          })}
         </section>
       </div>
     </div>
