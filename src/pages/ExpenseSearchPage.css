@@ -145,6 +145,32 @@
   border-bottom: none;
 }
 
+.expense-search-category-cell {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  min-width: 0;
+}
+
+.expense-search-category-cell .cat-select__control {
+  min-height: 32px;
+}
+
+.expense-search-category-cell .cat-select__value-container {
+  padding: 0 6px;
+}
+
+.expense-search-category-status {
+  flex-shrink: 0;
+  color: #ca8a04;
+  font-size: 0.875rem;
+  line-height: 1;
+}
+
+.expense-search-category-status--error {
+  color: #dc2626;
+}
+
 @media (max-width: 768px) {
   .expense-search-page {
     flex: none;

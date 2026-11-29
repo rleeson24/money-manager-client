@@ -1,13 +1,19 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import ReactSelect, { SingleValue } from "react-select";
+import Swal from "sweetalert2";
 import { Card, Button, Input, Select, SelectItem } from "../components/chatGPTUIComponents";
 import PageHeader from "../components/PageHeader";
-import { searchExpenses, type Expense } from "../services/expenseService";
+import {
+  searchExpenses,
+  updateExpense,
+  UpdateConflictError,
+  type Expense,
+} from "../services/expenseService";
 import { getCategories, type Category } from "../services/categoryService";
 import { isAbortError } from "../config/api";
 import {
   buildGroupedCategoryOptions,
-  getCategoryLabel,
+  flattenCategoryOptionLabels,
   resolveCategorySelectValue,
   type CategoryOption,
 } from "../utils/categoryOptions";
@@ -19,14 +25,20 @@ import {
 import { todayLocalDateInput } from "../utils/expenseDate";
 import "./ExpenseSearchPage.css";
 
-const searchTableColGroup = (
-  <colgroup>
-    <col style={{ width: 128 }} />
-    <col />
-    <col style={{ width: 112 }} />
-    <col style={{ width: 180 }} />
-  </colgroup>
-);
+function expenseId(expense: Expense): number {
+  return typeof expense.id === "number" ? expense.id : parseInt(String(expense.id), 10);
+}
+
+function SearchTableColGroup({ categoryWidth }: { categoryWidth: number }) {
+  return (
+    <colgroup>
+      <col style={{ width: 128 }} />
+      <col />
+      <col style={{ width: 112 }} />
+      <col style={{ width: categoryWidth }} />
+    </colgroup>
+  );
+}
 
 function formatCurrency(amount: number): string {
   return new Intl.NumberFormat("en-US", {
@@ -47,6 +59,8 @@ export default function ExpenseSearchPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [validationError, setValidationError] = useState<string | null>(null);
+  const [savingCategoryIds, setSavingCategoryIds] = useState<Set<number>>(() => new Set());
+  const [categoryErrorIds, setCategoryErrorIds] = useState<Set<number>>(() => new Set());
   const searchAbortRef = useRef<AbortController | null>(null);
   const todayDateInput = todayLocalDateInput();
 
@@ -54,6 +68,18 @@ export default function ExpenseSearchPage() {
     () => buildGroupedCategoryOptions(categories, { activeOnly: true }),
     [categories]
   );
+
+  const rowCategoryOptions = useMemo(
+    () => buildGroupedCategoryOptions(categories, { includeNone: true, activeOnly: true }),
+    [categories]
+  );
+
+  const categoryColumnWidth = useMemo(() => {
+    const labels = flattenCategoryOptionLabels(rowCategoryOptions);
+    if (labels.length === 0) return 188;
+    const maxLen = Math.max(...labels.map((label) => label.length));
+    return Math.min(308, Math.max(188, 52 + maxLen * 8));
+  }, [rowCategoryOptions]);
 
   const selectedCategory = useMemo(
     () =>
@@ -163,6 +189,67 @@ export default function ExpenseSearchPage() {
     opt: SingleValue<CategoryOption>
   ) {
     setSelectedCategoryId(opt?.value ? Number(opt.value) : null);
+  }
+
+  async function handleRowCategoryChange(expense: Expense, nextCategory: number | null) {
+    const id = expenseId(expense);
+    if (expense.isSplit) return;
+    const previousCategory = expense.category ?? null;
+    if (previousCategory === nextCategory) return;
+
+    setSavingCategoryIds((prev) => new Set(prev).add(id));
+    setCategoryErrorIds((prev) => {
+      const next = new Set(prev);
+      next.delete(id);
+      return next;
+    });
+    setResults((prev) =>
+      prev?.map((row) => (expenseId(row) === id ? { ...row, category: nextCategory } : row)) ?? prev
+    );
+
+    const persist = (modifiedDateTime: string | undefined) =>
+      updateExpense(id, { category: nextCategory, modifiedDateTime });
+
+    try {
+      let updated: Expense;
+      try {
+        updated = await persist(expense.modifiedDateTime);
+      } catch (err) {
+        if (!(err instanceof UpdateConflictError)) throw err;
+        const choice = await Swal.fire({
+          title: "Conflict",
+          text: "This expense has been updated already. Do you want to overwrite?",
+          icon: "warning",
+          showCancelButton: true,
+          confirmButtonText: "Yes",
+          cancelButtonText: "No",
+        });
+        if (!choice.isConfirmed) {
+          setResults((prev) =>
+            prev?.map((row) => (expenseId(row) === id ? err.currentExpense : row)) ?? prev
+          );
+          return;
+        }
+        updated = await persist(err.currentExpense.modifiedDateTime);
+      }
+      setResults((prev) =>
+        prev?.map((row) => (expenseId(row) === id ? updated : row)) ?? prev
+      );
+    } catch (err) {
+      console.error("Error updating category:", err);
+      setResults((prev) =>
+        prev?.map((row) =>
+          expenseId(row) === id ? { ...row, category: previousCategory } : row
+        ) ?? prev
+      );
+      setCategoryErrorIds((prev) => new Set(prev).add(id));
+    } finally {
+      setSavingCategoryIds((prev) => {
+        const next = new Set(prev);
+        next.delete(id);
+        return next;
+      });
+    }
   }
 
   return (
@@ -277,13 +364,13 @@ export default function ExpenseSearchPage() {
             <div className="expense-search-grid">
               <div className="expense-search-grid-header">
                 <table className="expense-search-table expense-search-table--header w-full text-sm">
-                  {searchTableColGroup}
+                  <SearchTableColGroup categoryWidth={categoryColumnWidth} />
                   <thead>
                     <tr>
                       <th className="p-2 text-left font-semibold w-32">Date</th>
                       <th className="p-2 text-left font-semibold">Expense</th>
                       <th className="p-2 text-left font-semibold w-28">Amount</th>
-                      <th className="p-2 text-left font-semibold w-44">Category</th>
+                      <th className="p-2 text-left font-semibold">Category</th>
                     </tr>
                   </thead>
                 </table>
@@ -291,29 +378,73 @@ export default function ExpenseSearchPage() {
 
               <div className="expense-search-table-scroll">
                 <table className="expense-search-table w-full text-sm">
-                  {searchTableColGroup}
+                  <SearchTableColGroup categoryWidth={categoryColumnWidth} />
                   <tbody>
-                    {results.map((exp) => (
-                      <tr
-                        key={exp.id}
-                        className="border-b border-gray-200 dark:border-gray-600 even:bg-gray-50/50 dark:even:bg-slate-800/50"
-                      >
-                        <td className="w-32 p-2 align-middle">
-                          {exp.date?.substring(0, 10) ?? ""}
-                        </td>
-                        <td className="p-2 align-middle">{exp.description}</td>
-                        <td
-                          className={`w-28 p-2 align-middle text-right ${
-                            exp.amount < 0 ? "text-blue-600" : ""
-                          }`}
+                    {results.map((exp) => {
+                      const id = expenseId(exp);
+                      const saving = savingCategoryIds.has(id);
+                      const saveFailed = categoryErrorIds.has(id);
+                      return (
+                        <tr
+                          key={exp.id}
+                          className="border-b border-gray-200 dark:border-gray-600 even:bg-gray-50/50 dark:even:bg-slate-800/50"
                         >
-                          {formatCurrency(exp.amount)}
-                        </td>
-                        <td className="w-44 p-2 align-middle">
-                          {getCategoryLabel(exp.category, categories)}
-                        </td>
-                      </tr>
-                    ))}
+                          <td className="w-32 p-2 align-middle">
+                            {exp.date?.substring(0, 10) ?? ""}
+                          </td>
+                          <td className="p-2 align-middle">{exp.description}</td>
+                          <td
+                            className={`w-28 p-2 align-middle text-right ${
+                              exp.amount < 0 ? "text-blue-600" : ""
+                            }`}
+                          >
+                            {formatCurrency(exp.amount)}
+                          </td>
+                          <td className="p-2 align-middle">
+                            <div
+                              className="expense-search-category-cell"
+                              title={exp.isSplit ? "Split expenses use the Split category" : undefined}
+                            >
+                              <ReactSelect
+                                inputId={`expense-row-category-${id}`}
+                                aria-label={`Category for ${exp.description}`}
+                                classNamePrefix="cat-select"
+                                isClearable
+                                isSearchable
+                                isDisabled={saving || (exp.isSplit ?? false)}
+                                options={rowCategoryOptions}
+                                value={resolveCategorySelectValue(rowCategoryOptions, exp.category)}
+                                onChange={(opt: SingleValue<CategoryOption>) => {
+                                  void handleRowCategoryChange(
+                                    exp,
+                                    !opt || opt.value === "" ? null : Number(opt.value)
+                                  );
+                                }}
+                                placeholder="Category"
+                                styles={{
+                                  container: (base) => ({ ...base, flex: 1, minWidth: 0 }),
+                                  menuPortal: (base) => ({ ...base, zIndex: 9999 }),
+                                }}
+                                menuPortalTarget={document.body}
+                              />
+                              {saving ? (
+                                <span className="expense-search-category-status" title="Saving category">
+                                  ⚠
+                                </span>
+                              ) : null}
+                              {saveFailed ? (
+                                <span
+                                  className="expense-search-category-status expense-search-category-status--error"
+                                  title="Failed to save category"
+                                >
+                                  ❌
+                                </span>
+                              ) : null}
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
