@@ -2,7 +2,10 @@ import { NavLink, Outlet } from "react-router-dom";
 import PageHeader from "../components/PageHeader";
 import "./ReportsPage.css";
 
-const tabs = [{ to: "budget", label: "Budget" }] as const;
+const tabs = [
+  { to: "budget", label: "Budget (USD)" },
+  { to: "budget-cop", label: "Budget (COP)" },
+] as const;
 
 function ReportsPage() {
   return (

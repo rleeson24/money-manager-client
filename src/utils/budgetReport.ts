@@ -20,8 +20,11 @@ export interface BudgetReportCategory {
   lines: BudgetReportLine[];
 }
 
+export type BudgetCurrency = "USD" | "COP";
+
 export interface BudgetReport {
   month: string;
+  currency: BudgetCurrency;
   totalSpent: number;
   transactionCount: number;
   categories: BudgetReportCategory[];
@@ -133,6 +136,7 @@ export function buildBudgetReport(
 
   return {
     month,
+    currency: "USD",
     totalSpent,
     transactionCount: result.reduce((sum, category) => sum + category.transactionCount, 0),
     categories: [...spending, ...credits],

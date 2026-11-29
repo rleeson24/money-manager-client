@@ -41,7 +41,8 @@ function App() {
             <Route path="/expenses/creditcard/compare" element={<CreditCardComparePage />} />
             <Route path="/reports" element={<ReportsPage />}>
               <Route index element={<Navigate to="budget" replace />} />
-              <Route path="budget" element={<BudgetReportPage />} />
+              <Route path="budget" element={<BudgetReportPage currency="USD" />} />
+              <Route path="budget-cop" element={<BudgetReportPage currency="COP" />} />
             </Route>
             <Route path="/administration" element={<AdministrationPage />}>
               <Route index element={<Navigate to="import" replace />} />
