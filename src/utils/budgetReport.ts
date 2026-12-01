@@ -30,6 +30,14 @@ export interface BudgetReport {
   categories: BudgetReportCategory[];
 }
 
+export interface BudgetReportExpense {
+  date: string;
+  description: string;
+  amount: number;
+  categoryId: number | null;
+  categoryName: string;
+}
+
 const UNCATEGORIZED_NAME = "Uncategorized";
 
 /**
@@ -141,6 +149,87 @@ export function buildBudgetReport(
     transactionCount: result.reduce((sum, category) => sum + category.transactionCount, 0),
     categories: [...spending, ...credits],
   };
+}
+
+/**
+ * Expenses that make up one report row. Categories that net to zero are omitted.
+ * Split purchases contribute each split line.
+ */
+export function listBudgetReportExpenses(
+  expenses: Expense[],
+  splits: ExpenseSplit[],
+  categories: Category[],
+  categoryId: number | null,
+  includeChildren: boolean
+): BudgetReportExpense[] {
+  const categoryById = new Map(categories.map((category) => [category.category_I, category]));
+  const splitsByExpense = new Map<number, ExpenseSplit[]>();
+  for (const split of splits) {
+    const list = splitsByExpense.get(split.expense_I) ?? [];
+    list.push(split);
+    splitsByExpense.set(split.expense_I, list);
+  }
+
+  const contributions: BudgetReportExpense[] = [];
+  for (const expense of expenses) {
+    const expenseSplits = splitsByExpense.get(Number(expense.id));
+    if (expense.isSplit && expenseSplits && expenseSplits.length > 0) {
+      for (const split of expenseSplits) {
+        contributions.push({
+          date: expense.date,
+          description: split.description,
+          amount: split.amount,
+          categoryId: split.category,
+          categoryName: categoryName(split.category, categoryById),
+        });
+      }
+    } else {
+      const id = expense.category ?? null;
+      contributions.push({
+        date: expense.date,
+        description: expense.description,
+        amount: expense.amount,
+        categoryId: id,
+        categoryName: categoryName(id, categoryById),
+      });
+    }
+  }
+
+  const totals = new Map<number | null, number>();
+  for (const contribution of contributions) {
+    totals.set(
+      contribution.categoryId,
+      roundMoney((totals.get(contribution.categoryId) ?? 0) + contribution.amount)
+    );
+  }
+
+  return contributions
+    .filter((contribution) => totals.get(contribution.categoryId) !== 0)
+    .filter((contribution) =>
+      inScope(contribution.categoryId, categoryId, includeChildren, categoryById)
+    )
+    .sort((a, b) => {
+      const byDate = a.date.localeCompare(b.date);
+      if (byDate !== 0) return byDate;
+      return a.description.localeCompare(b.description, undefined, { sensitivity: "base" });
+    });
+}
+
+function categoryName(categoryId: number | null, categoryById: Map<number, Category>): string {
+  if (categoryId == null) return UNCATEGORIZED_NAME;
+  return categoryById.get(categoryId)?.name ?? `Unknown category (${categoryId})`;
+}
+
+function inScope(
+  lineCategoryId: number | null,
+  categoryId: number | null,
+  includeChildren: boolean,
+  categoryById: Map<number, Category>
+): boolean {
+  if (categoryId == null) return lineCategoryId == null;
+  if (lineCategoryId === categoryId) return true;
+  if (!includeChildren || lineCategoryId == null) return false;
+  return categoryById.get(lineCategoryId)?.parentCategory_I === categoryId;
 }
 
 function buildGroup(group: {

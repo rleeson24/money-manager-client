@@ -1,12 +1,22 @@
 import { useEffect, useMemo, useState } from "react";
-import { Button, Card, Input } from "../components/chatGPTUIComponents";
+import {
+  Button,
+  Card,
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  Input,
+} from "../components/chatGPTUIComponents";
 import { isAbortError } from "../config/api";
 import { useApiReady } from "../hooks/useApiReady";
 import {
   getBudgetReport,
+  getBudgetReportExpenses,
   type BudgetCurrency,
   type BudgetReport,
   type BudgetReportCategory,
+  type BudgetReportExpense,
 } from "../services/budgetReportService";
 import "./BudgetReportPage.css";
 
@@ -44,12 +54,19 @@ function formatShare(amount: number, percent: number): string {
   return `${percent.toFixed(1)}%`;
 }
 
+type CategorySelection = {
+  categoryId: number | null;
+  includeChildren: boolean;
+  name: string;
+};
+
 export default function BudgetReportPage({ currency }: { currency: BudgetCurrency }) {
   const apiReady = useApiReady();
   const [month, setMonth] = useState(currentMonthValue);
   const [report, setReport] = useState<BudgetReport | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [selection, setSelection] = useState<CategorySelection | null>(null);
 
   useEffect(() => {
     if (!apiReady) return;
@@ -166,6 +183,7 @@ export default function BudgetReportPage({ currency }: { currency: BudgetCurrenc
                 totalAmount={report.totalSpent}
                 showShare
                 currency={currency}
+                onSelectCategory={setSelection}
               />
             ) : (
               <div className="budget-report-status">No {currency} spending recorded for {monthLabel}.</div>
@@ -180,6 +198,7 @@ export default function BudgetReportPage({ currency }: { currency: BudgetCurrenc
                 totalAmount={credits.reduce((sum, category) => sum + category.amount, 0)}
                 showShare={false}
                 currency={currency}
+                onSelectCategory={setSelection}
               />
             ) : null}
 
@@ -191,6 +210,14 @@ export default function BudgetReportPage({ currency }: { currency: BudgetCurrenc
           </div>
         ) : null}
       </Card>
+      <CategoryExpensesDialog
+        selection={selection}
+        month={month}
+        monthLabel={monthLabel}
+        currency={currency}
+        apiReady={apiReady}
+        onClose={() => setSelection(null)}
+      />
     </div>
   );
 }
@@ -203,6 +230,7 @@ function ReportTable({
   totalAmount,
   showShare,
   currency,
+  onSelectCategory,
 }: {
   headingId: string;
   title: string;
@@ -211,6 +239,7 @@ function ReportTable({
   totalAmount: number;
   showShare: boolean;
   currency: BudgetCurrency;
+  onSelectCategory: (selection: CategorySelection) => void;
 }) {
   const transactionCount = categories.reduce((sum, category) => sum + category.transactionCount, 0);
 
@@ -242,6 +271,7 @@ function ReportTable({
                 category={category}
                 showShare={showShare}
                 currency={currency}
+                onSelectCategory={onSelectCategory}
               />
             ))}
           </tbody>
@@ -265,16 +295,29 @@ function CategoryRows({
   category,
   showShare,
   currency,
+  onSelectCategory,
 }: {
   category: BudgetReportCategory;
   showShare: boolean;
   currency: BudgetCurrency;
+  onSelectCategory: (selection: CategorySelection) => void;
 }) {
   const hasLines = category.lines.length > 0;
   return (
     <>
       <tr className={hasLines ? "budget-report-row budget-report-row--parent" : "budget-report-row"}>
-        <th scope="row">{category.name}</th>
+        <th scope="row">
+          <CategoryNameButton
+            name={category.name}
+            onClick={() =>
+              onSelectCategory({
+                categoryId: category.categoryId,
+                includeChildren: hasLines,
+                name: category.name,
+              })
+            }
+          />
+        </th>
         <AmountCell amount={category.amount} currency={currency} />
         <td>{showShare ? <Share amount={category.amount} percent={category.percentOfTotal} /> : "—"}</td>
         <td className="budget-report-num">{category.transactionCount}</td>
@@ -285,8 +328,17 @@ function CategoryRows({
           className="budget-report-row budget-report-row--child"
         >
           <th scope="row">
-            {line.name}
-            {line.isDirect ? <span className="budget-report-direct"> assigned directly</span> : null}
+            <CategoryNameButton
+              name={line.name}
+              suffix={line.isDirect ? " assigned directly" : undefined}
+              onClick={() =>
+                onSelectCategory({
+                  categoryId: line.categoryId,
+                  includeChildren: false,
+                  name: line.isDirect ? `${line.name} (assigned directly)` : line.name,
+                })
+              }
+            />
           </th>
           <AmountCell amount={line.amount} currency={currency} />
           <td>{showShare ? <Share amount={line.amount} percent={line.percentOfTotal} /> : "—"}</td>
@@ -294,6 +346,145 @@ function CategoryRows({
         </tr>
       ))}
     </>
+  );
+}
+
+function CategoryNameButton({
+  name,
+  suffix,
+  onClick,
+}: {
+  name: string;
+  suffix?: string;
+  onClick: () => void;
+}) {
+  return (
+    <button type="button" className="budget-report-category-button" onClick={onClick}>
+      {name}
+      {suffix ? <span className="budget-report-direct">{suffix}</span> : null}
+    </button>
+  );
+}
+
+function CategoryExpensesDialog({
+  selection,
+  month,
+  monthLabel,
+  currency,
+  apiReady,
+  onClose,
+}: {
+  selection: CategorySelection | null;
+  month: string;
+  monthLabel: string;
+  currency: BudgetCurrency;
+  apiReady: boolean;
+  onClose: () => void;
+}) {
+  const [lines, setLines] = useState<BudgetReportExpense[] | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!selection) return;
+    function onKey(event: KeyboardEvent) {
+      if (event.key === "Escape") onClose();
+    }
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [selection, onClose]);
+
+  useEffect(() => {
+    if (!selection || !apiReady) return;
+    const ac = new AbortController();
+    setLines(null);
+    setLoading(true);
+    setError(null);
+    getBudgetReportExpenses(
+      month,
+      currency,
+      selection.categoryId,
+      selection.includeChildren,
+      ac.signal
+    )
+      .then((data) => {
+        if (!ac.signal.aborted) setLines(data);
+      })
+      .catch((err: unknown) => {
+        if (ac.signal.aborted || isAbortError(err)) return;
+        console.error("Error loading category expenses:", err);
+        setError("Failed to load expenses for this category.");
+        setLines(null);
+      })
+      .finally(() => {
+        if (!ac.signal.aborted) setLoading(false);
+      });
+    return () => ac.abort();
+  }, [selection, month, currency, apiReady]);
+
+  if (!selection) return null;
+
+  const total = (lines ?? []).reduce((sum, line) => sum + line.amount, 0);
+
+  return (
+    <Dialog open>
+      <DialogContent className="max-w-3xl">
+        <div className="budget-report-dialog-toolbar">
+          <DialogHeader>
+            <DialogTitle>{selection.name}</DialogTitle>
+          </DialogHeader>
+          <Button type="button" variant="secondary" onClick={onClose}>
+            Close
+          </Button>
+        </div>
+        <p className="budget-report-dialog-intro">
+          {currency} expenses for {monthLabel} included in this row.
+        </p>
+        {error ? <div className="budget-report-error">{error}</div> : null}
+        {loading ? (
+          <div className="budget-report-dialog-status">Loading expenses...</div>
+        ) : lines && lines.length === 0 ? (
+          <div className="budget-report-dialog-status">No expenses for this category.</div>
+        ) : lines ? (
+          <div className="budget-report-table-wrap">
+            <table className="budget-report-dialog-table">
+              <thead>
+                <tr>
+                  <th scope="col">Date</th>
+                  <th scope="col">Expense</th>
+                  <th scope="col">Category</th>
+                  <th scope="col" className="budget-report-num">
+                    Amount
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {lines.map((line, index) => (
+                  <tr key={`${line.date}-${line.categoryId ?? "none"}-${index}`}>
+                    <td>{line.date?.substring(0, 10) ?? ""}</td>
+                    <td>{line.description}</td>
+                    <td>{line.categoryName}</td>
+                    <td className={`budget-report-num ${line.amount < 0 ? "budget-report-amount--credit" : ""}`}>
+                      {formatCurrency(line.amount, currency)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+              <tfoot>
+                <tr>
+                  <th scope="row" colSpan={3}>
+                    Total
+                  </th>
+                  <td className={`budget-report-num ${total < 0 ? "budget-report-amount--credit" : ""}`}>
+                    {formatCurrency(total, currency)}
+                  </td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+        ) : null}
+      </DialogContent>
+    </Dialog>
   );
 }
 
