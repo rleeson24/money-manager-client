@@ -102,7 +102,7 @@ export default function ImportPage() {
         if (!cancelled) setLoading(false);
       });
     return () => { cancelled = true; };
-  }, [paymentMethods.length, selectedIds.join(",")]);
+  }, [paymentMethods, selectedIds]);
 
   const handlePaymentMethodChange = (sectionId: number, paymentMethodId: number) => {
     setSelectedIds((prev) => {

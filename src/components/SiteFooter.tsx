@@ -1,4 +1,4 @@
-import { useTheme, type Theme } from "../theme/ThemeProvider";
+import { useTheme, type Theme } from "../theme/theme";
 import "./SiteFooter.css";
 
 function SiteFooter() {

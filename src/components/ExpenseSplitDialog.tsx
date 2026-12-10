@@ -126,7 +126,7 @@ export function ExpenseSplitDialog({
       );
       setError(null);
     }
-  }, [open, expenseId, parentAmount, initialSplits, categories]);
+  }, [open, expenseId, parentAmount, initialSplits, categories, defaultCategoryId]);
 
   const sum = sumRows(rows);
   const remaining = parentAmount - sum;

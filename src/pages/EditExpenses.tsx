@@ -1,5 +1,5 @@
 import debounce from "lodash/debounce";
-import React, { createContext, useContext, useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { NavLink, Outlet, useLocation } from "react-router-dom";
 import ReactSelect, { SingleValue } from "react-select";
 import {
@@ -758,7 +758,7 @@ export default function EditExpenses({ currency = "USD" }: { currency?: ExpenseC
 
   type DraftNewRow = typeof draftNewRow;
 
-  function hasDraftContent(row: DraftNewRow = draftNewRowRef.current): boolean {
+  const hasDraftContent = useCallback((row: DraftNewRow = draftNewRowRef.current): boolean => {
     const amountTrimmed = row.amount?.trim() ?? "";
     const amountValid =
       amountTrimmed !== "" && !Number.isNaN(parseFloat(row.amount));
@@ -766,10 +766,12 @@ export default function EditExpenses({ currency = "USD" }: { currency?: ExpenseC
       ((row.description?.trim() ?? "") !== "" || amountValid) &&
       (row.date?.trim() ?? "") !== ""
     );
-  }
+  }, []);
+
+  const commitDraftRowRef = useRef<() => Promise<void>>(async () => {});
 
   const commitDraftRowDebounced = useMemo(
-    () => debounce(() => void commitDraftRow(), 1000),
+    () => debounce(() => void commitDraftRowRef.current(), 1000),
     []
   );
 
@@ -785,7 +787,7 @@ export default function EditExpenses({ currency = "USD" }: { currency?: ExpenseC
     }
     commitDraftRowDebounced();
     return () => commitDraftRowDebounced.cancel();
-  }, [isSavingDraft, draftNewRow, commitDraftRowDebounced]);
+  }, [isSavingDraft, draftNewRow, commitDraftRowDebounced, hasDraftContent]);
 
   async function commitDraftRow() {
     const row = draftNewRowRef.current;
@@ -829,6 +831,8 @@ export default function EditExpenses({ currency = "USD" }: { currency?: ExpenseC
       setIsSavingDraft(false);
     }
   }
+
+  commitDraftRowRef.current = commitDraftRow;
 
   function updateDraft(
     field: keyof typeof draftNewRow,

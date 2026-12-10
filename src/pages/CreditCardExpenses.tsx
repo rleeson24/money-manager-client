@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { useNavigate } from "react-router-dom";
 import ReactSelect, { SingleValue } from "react-select";
 import {
@@ -134,14 +134,7 @@ export default function CreditCardExpenses() {
     return () => ac.abort();
   }, []);
 
-  // Load expenses when payment method is selected
-  useEffect(() => {
-    if (selectedPaymentMethod !== null) {
-      void loadExpenses();
-    }
-  }, [selectedPaymentMethod]);
-
-  const loadExpenses = async () => {
+  const loadExpenses = useCallback(async () => {
     if (selectedPaymentMethod === null) return;
 
     loadExpensesAbortRef.current?.abort();
@@ -168,7 +161,14 @@ export default function CreditCardExpenses() {
         setLoading(false);
       }
     }
-  };
+  }, [selectedPaymentMethod]);
+
+  // Load expenses when payment method is selected
+  useEffect(() => {
+    if (selectedPaymentMethod !== null) {
+      void loadExpenses();
+    }
+  }, [selectedPaymentMethod, loadExpenses]);
 
   useEffect(() => {
     function handleUndo(e: KeyboardEvent) {
