@@ -8,7 +8,6 @@
 import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import AppLayout from "./components/AppLayout";
 import RequireAuth from "./components/RequireAuth";
-import HomePage from "./pages/HomePage";
 import LoginPage from "./pages/LoginPage";
 import AddExpense from "./pages/AddExpense";
 import EditExpenses, { EditExpensesLayout } from "./pages/EditExpenses";
@@ -33,7 +32,7 @@ function App() {
         {showLogin ? <Route path="/login" element={<LoginPage />} /> : null}
         <Route element={<RequireAuth />}>
           <Route element={<AppLayout />}>
-            <Route path="/" element={<HomePage />} />
+            <Route path="/" element={<AddExpense />} />
             <Route path="/expenses/add" element={<AddExpense />} />
             <Route path="/expenses" element={<EditExpensesLayout />}>
               <Route index element={<EditExpenses currency="USD" />} />
