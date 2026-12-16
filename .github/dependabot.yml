@@ -8,6 +8,12 @@ updates:
     open-pull-requests-limit: 10
     labels:
       - dependencies
+    ignore:
+      # 0.5+ requires ESLint 9 or 10. This repo is still on ESLint 8.
+      - dependency-name: "eslint-plugin-react-refresh"
+        update-types:
+          - "version-update:semver-minor"
+          - "version-update:semver-major"
     groups:
       npm-patches:
         patterns:
