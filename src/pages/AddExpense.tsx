@@ -47,7 +47,17 @@ function expIdNum(exp: Expense | { id: string | number }): number {
   return typeof exp.id === "number" ? exp.id : parseInt(String(exp.id), 10);
 }
 
-function blankExpenseForm(): Expense {
+const DEFAULT_PAYMENT_METHOD_NAME = "discover credit";
+
+function findDefaultPaymentMethodId(methods: PaymentMethod[]): number | null {
+  return (
+    methods.find(
+      (pm) => pm.PaymentMethod.trim().toLowerCase() === DEFAULT_PAYMENT_METHOD_NAME
+    )?.id ?? null
+  );
+}
+
+function blankExpenseForm(paymentMethod: number | null = null): Expense {
   return {
     description: "",
     amount: 0,
@@ -55,7 +65,7 @@ function blankExpenseForm(): Expense {
     category: null,
     date: todayUtcExpenseDate(),
     notes: "",
-    paymentMethod: null,
+    paymentMethod,
     datePaid: null,
     id: 0,
   };
@@ -75,6 +85,9 @@ function AddExpense() {
   const [isSaving, setIsSaving] = useState(false);
   const [categories, setCategories] = useState<Category[]>([]);
   const [paymentMethods, setPaymentMethods] = useState<PaymentMethod[]>([]);
+  const [defaultPaymentMethodId, setDefaultPaymentMethodId] = useState<
+    number | null
+  >(null);
   const dateInputRef = useRef<HTMLInputElement>(null);
   const focusDateAfterSaveRef = useRef(false);
 
@@ -83,6 +96,15 @@ function AddExpense() {
       .then(([categoriesData, paymentMethodsData]) => {
         setCategories(categoriesData);
         setPaymentMethods(paymentMethodsData);
+        const discoverCreditId = findDefaultPaymentMethodId(paymentMethodsData);
+        setDefaultPaymentMethodId(discoverCreditId);
+        if (discoverCreditId != null) {
+          setFormData((prev) =>
+            prev.id === 0 && prev.paymentMethod == null
+              ? { ...prev, paymentMethod: discoverCreditId }
+              : prev
+          );
+        }
       })
       .catch(console.error);
   }, []);
@@ -234,7 +256,7 @@ function AddExpense() {
       await persistFormExpense(amountNum);
 
       setEditingExpenseId(null);
-      setFormData(blankExpenseForm());
+      setFormData(blankExpenseForm(defaultPaymentMethodId));
       setAmountStr("");
       focusDateAfterSaveRef.current = true;
     } catch (err) {
@@ -277,7 +299,7 @@ function AddExpense() {
 
   function resetForm() {
     setEditingExpenseId(null);
-    setFormData(blankExpenseForm());
+    setFormData(blankExpenseForm(defaultPaymentMethodId));
     setAmountStr("");
   }
 
